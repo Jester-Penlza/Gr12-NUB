@@ -87,7 +87,7 @@ function createKioskServer(options = {}) {
   const server = http.createServer(async (request, response) => {
     const url = new URL(request.url, `http://${request.headers.host ?? 'localhost'}`);
     try {
-      if (request.method === 'GET' && url.pathname === '/') {
+      if (request.method === 'GET' && ['/', '/index.html'].includes(url.pathname)) {
         serveFile(response, 'index.html', 'text/html; charset=utf-8');
         return;
       }

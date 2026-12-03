@@ -118,9 +118,13 @@ function showToast(message) {
   showToast.timer = setTimeout(() => { toast.hidden = true; }, 2600);
 }
 
+function stopSpeech() {
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+}
+
 function speak(message) {
   if (!('speechSynthesis' in window) || !message) return;
-  window.speechSynthesis.cancel();
+  stopSpeech();
   const utterance = new SpeechSynthesisUtterance(message);
   utterance.lang = 'en-PH';
   utterance.rate = 0.95;
@@ -128,6 +132,7 @@ function speak(message) {
 }
 
 function showScreen(name) {
+  stopSpeech();
   for (const screen of screens) screen.hidden = screen.dataset.screen !== name;
   const active = screens.find((screen) => screen.dataset.screen === name);
   active?.querySelector('h1, h2')?.focus({ preventScroll: true });

@@ -3,7 +3,8 @@
 (function initializeUnivueData(global) {
   const config = global.UNIVUE_CONFIG;
   const factory = global.supabase?.createClient;
-  const client = config && factory
+  const useSupabase = config?.runtimeMode !== 'simulator';
+  const client = config && factory && useSupabase
     ? factory(config.supabaseUrl, config.supabasePublishableKey, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
     })
@@ -24,23 +25,61 @@
     return result.data;
   }
 
+  async function retryRead(operation, attempts = 3) {
+    let lastError;
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
+      try {
+        return unwrap(await operation());
+      } catch (error) {
+        lastError = error;
+        if (attempt < attempts) await new Promise((resolve) => setTimeout(resolve, attempt * 500));
+      }
+    }
+    throw lastError;
+  }
+
   async function getProducts() {
     assertReady();
-    return unwrap(await client.from('products').select('*').eq('active', true).order('name'));
+    return retryRead(() => client.from('products').select('*').eq('active', true).order('name'));
+  }
+
+  function stockStatus(quantity) {
+    if (quantity === 0) return 'OUT_OF_STOCK';
+    if (quantity <= 3) return 'LOW_STOCK';
+    return 'AVAILABLE';
   }
 
   async function inventoryOverview(productCode) {
     assertReady();
-    return unwrap(await client.rpc('inventory_overview', { p_product_code: productCode }));
+    try {
+      return await retryRead(() => client.rpc('inventory_overview', { p_product_code: productCode }));
+    } catch {
+      const rows = await retryRead(() => client.from('inventory')
+        .select('size,quantity')
+        .eq('product_code', productCode));
+      return rows
+        .map((row) => ({ ...row, status: stockStatus(row.quantity) }))
+        .sort((left, right) => ['XS', 'S', 'M', 'L', 'XL', 'XXL'].indexOf(left.size) - ['XS', 'S', 'M', 'L', 'XL', 'XXL'].indexOf(right.size));
+    }
   }
 
   async function checkInventory(productCode, size) {
     assertReady();
     const startedAt = performance.now();
-    const checkedRows = unwrap(await client.rpc('check_inventory', {
-      p_product_code: productCode,
-      p_size: size
-    }));
+    let checkedRows;
+    try {
+      checkedRows = await retryRead(() => client.rpc('check_inventory', {
+        p_product_code: productCode,
+        p_size: size
+      }));
+    } catch {
+      const rows = await retryRead(() => client.from('inventory')
+        .select('product_code,size,quantity')
+        .eq('product_code', productCode)
+        .eq('size', size)
+        .limit(1));
+      checkedRows = rows.map((row) => ({ ...row, status: stockStatus(row.quantity) }));
+    }
     const responseMs = Math.max(0, Math.round(performance.now() - startedAt));
     if (!Array.isArray(checkedRows) || !checkedRows[0] || checkedRows[0].quantity === null) throw new Error('STOCK_NOT_FOUND');
     client.rpc('record_inquiry', {
@@ -232,7 +271,7 @@
 
   global.UNIVUE_DATA = Object.freeze({
     client,
-    isReady: () => Boolean(client),
+    isReady: () => Boolean(client) && useSupabase,
     config,
     getProducts,
     inventoryOverview,

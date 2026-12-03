@@ -21,6 +21,9 @@ test('web assets are served with the required kiosk screens', async (t) => {
   const htmlResponse = await fetch(`${baseUrl}/`);
   const html = await htmlResponse.text();
   assert.equal(htmlResponse.status, 200);
+  const indexResponse = await fetch(`${baseUrl}/index.html`);
+  assert.equal(indexResponse.status, 200);
+  assert.match(indexResponse.headers.get('content-type'), /^text\/html/);
   for (const screen of ['home', 'category', 'gender', 'garment', 'size', 'confirm', 'result', 'cart', 'checkout', 'order-success', 'error', 'admin-login', 'admin-inventory']) {
     assert.match(html, new RegExp(`data-screen="${screen}"`));
   }
@@ -58,6 +61,8 @@ test('web assets are served with the required kiosk screens', async (t) => {
   const staffResponse = await fetch(`${baseUrl}/staff.html`);
   assert.equal(staffResponse.status, 200);
   const staffHtml = await staffResponse.text();
+  assert.match(staffHtml, /href="\.\/"[^>]*>Student kiosk<\/a>/);
+  assert.doesNotMatch(staffHtml, /href="\.\/index\.html"/);
   assert.match(staffHtml, /Assistance queue/);
   assert.match(staffHtml, /Recent orders/);
   assert.match(staffHtml, /id="clear-closed-orders"/);

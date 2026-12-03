@@ -18,13 +18,13 @@
   <a class="skip-link" href="#staff-main">Skip to staff workspace</a>
   <div class="utility-bar"><span>UNIVUE staff workspace · NU Baliwag</span><span id="staff-live-status" class="utility-status">Database: checking…</span></div>
   <header class="staff-topbar">
-    <a class="brand" href="./index.html" aria-label="Open UNIVUE student kiosk"><img class="brand-logo" src="/images/branding/nu-shield.png" alt=""><span class="brand-copy"><strong>UNIVUE Staff</strong><small>NU Baliwag · Bulldogs Exchange</small></span></a>
+    <a class="brand" href="./" aria-label="Open UNIVUE student kiosk"><img class="brand-logo" src="/images/branding/nu-shield.png" alt=""><span class="brand-copy"><strong>UNIVUE Staff</strong><small>NU Baliwag · Bulldogs Exchange</small></span></a>
     <nav id="staff-nav" class="staff-nav" aria-label="Staff workspace" hidden>
       <button class="active" type="button" data-panel="assistance">Assistance <strong id="nav-assistance-count">0</strong></button>
       <button type="button" data-panel="orders">Orders <strong id="nav-order-count">0</strong></button>
       <button type="button" data-panel="inventory">Inventory</button>
     </nav>
-    <a class="secondary compact" href="./index.html">Student kiosk</a>
+    <a class="secondary compact" href="./">Student kiosk</a>
     <button id="staff-logout" class="admin-button" type="button" hidden>Log out</button>
   </header>
 
@@ -69,7 +69,7 @@
       </section>
 
       <section class="staff-panel" data-staff-panel="orders" hidden>
-        <div class="staff-section-heading"><div><p class="eyebrow">Checkout and payment</p><h2>Recent orders</h2><p>Confirm payment, prepare the order, and move it through fulfillment. Closed orders can be hidden without deleting their audit records.</p></div><div class="staff-section-actions"><button id="clear-closed-orders" class="secondary compact" type="button" disabled>Clear closed history</button><span class="live-chip"><i></i> Live</span></div></div>
+        <div class="staff-section-heading"><div><p class="eyebrow">Checkout and payment</p><h2>Recent orders</h2><p>Use × to cancel and hide an unpaid order, or to hide a cancelled or completed order. Paid orders must be completed first. Audit records are retained.</p></div><div class="staff-section-actions"><button id="clear-closed-orders" class="secondary compact" type="button" disabled>Clear closed history</button><span class="live-chip"><i></i> Live</span></div></div>
         <div id="orders-list" class="staff-card-list"></div>
         <div id="orders-empty" class="staff-empty" hidden><strong>No orders yet</strong><span>Completed student checkouts will appear here.</span></div>
       </section>

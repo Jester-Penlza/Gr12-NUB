@@ -182,14 +182,21 @@ function renderOrders() {
     meta.append(element('span', '', formatWhen(order.created_at)));
     copy.append(meta);
     const actions = element('div', 'staff-record-actions');
-    if (isClosedOrder(order)) {
-      const archive = element('button', 'archive-order-button', '\u00d7');
-      archive.type = 'button';
-      archive.dataset.archiveOrder = order.id;
-      archive.setAttribute('aria-label', `Remove ${order.reference} from recent orders`);
-      archive.title = 'Remove from Recent Orders';
-      actions.append(archive);
-    }
+    const archive = element('button', 'archive-order-button', '\u00d7');
+    archive.type = 'button';
+    archive.dataset.archiveOrder = order.id;
+    const canCancelAndArchive = payment?.status !== 'CONFIRMED' && order.status === 'AWAITING_PAYMENT';
+    const removableNow = isClosedOrder(order) || canCancelAndArchive;
+    archive.classList.toggle('protected-order', !removableNow);
+    archive.setAttribute('aria-label', removableNow
+      ? `Remove ${order.reference} from recent orders`
+      : `${order.reference} must be completed before it can be removed`);
+    archive.title = isClosedOrder(order)
+      ? 'Remove from Recent Orders'
+      : canCancelAndArchive
+        ? 'Cancel unpaid order and remove it'
+        : 'Mark this paid order Completed before removing it';
+    actions.append(archive);
     if (order.payment_method === 'CASH' && payment?.status !== 'CONFIRMED' && order.status !== 'CANCELLED') {
       const confirm = element('button', 'primary', 'Confirm payment');
       confirm.type = 'button';
@@ -432,14 +439,27 @@ document.addEventListener('click', async (event) => {
   const archiveButton = event.target.closest('[data-archive-order]');
   if (archiveButton) {
     const order = state.snapshot.orders.find((entry) => entry.id === archiveButton.dataset.archiveOrder);
-    if (!order || !isClosedOrder(order)) return;
-    const confirmed = window.confirm(`Hide ${order.reference} from Recent Orders? The transaction will remain in the database for auditing.`);
+    if (!order) return;
+    const payment = Array.isArray(order.payments) ? order.payments[0] : order.payments;
+    const closed = isClosedOrder(order);
+    const canCancelAndArchive = payment?.status !== 'CONFIRMED' && order.status === 'AWAITING_PAYMENT';
+    if (!closed && !canCancelAndArchive) {
+      showToast('Paid orders must be marked Completed before they can be removed from Recent Orders.');
+      return;
+    }
+    const prompt = closed
+      ? `Hide ${order.reference} from Recent Orders? The transaction will remain in the database for auditing.`
+      : `Cancel and remove ${order.reference} from Recent Orders? Its reserved stock will be returned, while the audit record remains in the database.`;
+    const confirmed = window.confirm(prompt);
     if (!confirmed) return;
     archiveButton.disabled = true;
     try {
+      if (!closed) await DATA.updateOrderStatus(order.id, 'CANCELLED');
       await DATA.archiveOrder(order.id);
       await refreshSnapshot({ quiet: true });
-      showToast('Order removed from Recent Orders. Audit records were retained.');
+      showToast(closed
+        ? 'Order removed from Recent Orders. Audit records were retained.'
+        : 'Unpaid order cancelled and removed. Reserved stock was returned.');
     } catch (error) {
       showToast(error.message || 'Could not remove this order from Recent Orders.');
       archiveButton.disabled = false;

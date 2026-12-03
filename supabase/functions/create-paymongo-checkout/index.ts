@@ -2,6 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 const allowedOrigins = new Set([
   "https://jester-penlza.github.io",
+  "https://giann0328.github.io",
   "http://127.0.0.1:4173",
   "http://127.0.0.1:8080",
   "http://localhost:4173",

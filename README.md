@@ -44,6 +44,22 @@ npm.cmd run preview:pages
 
 Open `http://127.0.0.1:4173/` for the student kiosk and `http://127.0.0.1:4173/staff.html` for staff.
 
+For the offline local kiosk/controller simulation, run:
+
+```powershell
+npm.cmd start
+```
+
+Open `http://127.0.0.1:8080/`. Localhost uses the live Supabase database by default and keeps the local hardware bridge available at port 8787. To demonstrate without Supabase, open `http://127.0.0.1:8080/?simulator=1` for the in-memory fallback. The prototype simulator administrator PIN is `2468`. The separate `/staff.html` dashboard requires the working Supabase project because staff authentication, realtime assistance, orders, and payments are database-backed.
+
+To download the public Supabase catalog, inventory, and kiosk rows into ignored local JSON and CSV files, run:
+
+```powershell
+npm.cmd run export:supabase-public
+```
+
+The files are saved under `output/supabase/`. This command intentionally uses only the browser-safe publishable key and cannot export protected staff profiles, orders, payments, receipts, or assistance history.
+
 The website uses the public values in `supabase-config.js`. A Supabase publishable key is intentionally safe for browser use; never place a secret or service-role key in this repository or in the browser.
 
 ## Create the first staff account

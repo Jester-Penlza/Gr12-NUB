@@ -40,6 +40,8 @@
 .staff-record-actions .archive-order-button { width: 42px; min-height: 42px; border: 1px solid #e6b8be; border-radius: 50%; padding: 0; color: #98273a; background: #fff4f5; font-size: 1.35rem; font-weight: 800; line-height: 1; }
 .staff-record-actions .archive-order-button:hover { border-color: #c85e6e; color: #7c1f30; background: #ffe6e9; }
 .staff-record-actions .archive-order-button:focus-visible { outline: 3px solid rgba(152,39,58,.25); outline-offset: 2px; }
+.staff-record-actions .archive-order-button.protected-order { border-color: #d7dde7; color: #6d7788; background: #f2f4f7; }
+.staff-record-actions .archive-order-button.protected-order:hover { border-color: #aeb7c5; color: #4f5968; background: #e9edf2; }
 .staff-empty { border: 1px dashed #c5d0df; border-radius: 16px; padding: 2rem; color: var(--muted); background: #f8fafc; text-align: center; }
 .staff-empty strong, .staff-empty span { display: block; }
 .staff-empty strong { margin-bottom: .4rem; color: var(--navy); }

@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node simulator/server.js",
     "build:pages": "node scripts/build-pages.js",
+    "export:supabase-public": "node scripts/export-supabase-public-data.js",
     "preview:pages": "node scripts/preview-pages.js",
     "check:web": "node --check firmware/esp32/cutte_kiosk_bridge/data/app.js && node --check firmware/esp32/cutte_kiosk_bridge/data/univue-data.js && node --check firmware/esp32/cutte_kiosk_bridge/data/staff.js",
     "test": "node --test tests/*.test.js && npm run check:web && npm run build:pages"
