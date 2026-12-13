@@ -9,6 +9,7 @@ const root = path.resolve(__dirname, '..');
 const arduino = fs.readFileSync(path.join(root, 'firmware', 'arduino', 'cutte_stock_controller', 'cutte_stock_controller.ino'), 'utf8');
 const esp32 = fs.readFileSync(path.join(root, 'firmware', 'esp32', 'cutte_kiosk_bridge', 'cutte_kiosk_bridge.ino'), 'utf8');
 const app = fs.readFileSync(path.join(root, 'firmware', 'esp32', 'cutte_kiosk_bridge', 'data', 'app.js'), 'utf8');
+const index = fs.readFileSync(path.join(root, 'firmware', 'esp32', 'cutte_kiosk_bridge', 'data', 'index.html'), 'utf8');
 const config = fs.readFileSync(path.join(root, 'firmware', 'esp32', 'cutte_kiosk_bridge', 'data', 'supabase-config.js'), 'utf8');
 const piService = fs.readFileSync(path.join(root, 'hardware', 'pi', 'univue_hardware_service.py'), 'utf8');
 
@@ -63,4 +64,12 @@ test('Raspberry Pi service connects the physical assistance button, buzzer, Supa
   assert.match(piService, /"Authorization": f"Bearer \{SUPABASE_KEY\}"/);
   assert.match(piService, /\/hardware\/print-receipt/);
   assert.match(config, /http:\/\/127\.0\.0\.1:8787/);
+});
+
+test('successful orders offer an optional 80 mm printable receipt', () => {
+  assert.match(index, /id="print-order-receipt"[^>]+data-action="print-receipt"/);
+  assert.match(app, /function printCurrentOrderReceipt\(\)/);
+  assert.match(app, /@page \{ size: 80mm auto; margin: 0; \}/);
+  assert.match(app, /Select Xprinter XP-80/);
+  assert.match(app, /not proof of payment until authorized staff confirms the payment/);
 });

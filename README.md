@@ -76,6 +76,8 @@ In **Recent orders**, staff can use the × button on a cancelled or completed or
 
 Placing an order rechecks and reserves stock in one database transaction. Cash remains `PENDING` until staff confirms it. Choosing the PayMongo simulation creates a QR Ph Payment Intent and displays PayMongo's actual short-lived test QR image inside UNIVUE for the exact order total. A signed `payment.paid` webhook confirms the database payment and creates the receipt automatically. The older `checkout_session.payment.paid` handler remains for already-created test sessions. UNIVUE never collects a card number, CVV, wallet PIN, or OTP.
 
+After an order is submitted, the student can optionally select **Print receipt**. UNIVUE opens an 80 mm order receipt and the browser print dialog, where the connected `Xprinter XP-80` can be selected. Cancelling printing does not cancel the order. Because payment may still be pending, this customer copy is clearly marked as an order receipt and not proof of payment; the staff workflow creates the official receipt after confirmed payment.
+
 The PayMongo integration is currently configured with test credentials. Secrets are encrypted in Supabase Vault and are read only by the deployed Edge Functions. No PayMongo secret is stored in GitHub, browser code, or the Raspberry Pi frontend. Move to live mode only after a complete test checkout and webhook demonstration has passed and the school has approved the merchant account.
 
 ## Assistance button and Raspberry Pi

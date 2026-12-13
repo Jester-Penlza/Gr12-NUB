@@ -68,6 +68,7 @@ const state = {
   adminCurrentKey: null,
   lastStockResult: null,
   lastOrderReference: null,
+  lastOrder: null,
   assistanceRequest: null,
   stockVisible: true,
   cart: loadStoredCart()
@@ -591,6 +592,10 @@ function renderOrderConfirmation(order, paymentMessage) {
   byId('paymongo-qr-card').hidden = true;
   byId('paymongo-qr-code').replaceChildren();
   state.lastOrderReference = order.reference;
+  state.lastOrder = {
+    ...order,
+    items: (order.items || []).map((line) => ({ ...line }))
+  };
   byId('order-reference').textContent = order.reference;
   byId('order-payment').textContent = paymentMessage || (order.paymentMethod === 'CASH'
     ? 'Cash · awaiting staff confirmation'
@@ -601,6 +606,119 @@ function renderOrderConfirmation(order, paymentMessage) {
   byId('order-success-items').innerHTML = (order.items || []).map((line) => `<div><span>${itemLabel(line.item)} · ${line.size} × ${line.quantity}</span><strong>${currency.format(line.unitPrice * line.quantity)}</strong></div>`).join('') + `<div class="receipt-total"><span>Total due</span><strong>${currency.format(order.total)}</strong></div>`;
   byId('retry-online-payment').hidden = order.paymentMethod !== 'GCASH';
   showScreen('order-success');
+}
+
+function appendReceiptLine(documentRef, parent, label, value, className = '') {
+  const row = documentRef.createElement('div');
+  row.className = `receipt-row ${className}`.trim();
+  const labelNode = documentRef.createElement('span');
+  labelNode.textContent = label;
+  const valueNode = documentRef.createElement('strong');
+  valueNode.textContent = value;
+  row.append(labelNode, valueNode);
+  parent.append(row);
+}
+
+function printCurrentOrderReceipt() {
+  stopSpeech();
+  const order = state.lastOrder;
+  if (!order?.reference || !Array.isArray(order.items)) {
+    showToast('No completed order is available to print.');
+    return;
+  }
+
+  const receiptWindow = window.open('', 'univue-order-receipt', 'popup,width=420,height=720');
+  if (!receiptWindow) {
+    showToast('Allow pop-ups to open the receipt print dialog.');
+    return;
+  }
+
+  const receiptDocument = receiptWindow.document;
+  receiptDocument.title = `${order.reference} · UNIVUE receipt`;
+  receiptDocument.documentElement.lang = 'en';
+  receiptDocument.head.replaceChildren();
+  receiptDocument.body.replaceChildren();
+
+  const charset = receiptDocument.createElement('meta');
+  charset.setAttribute('charset', 'utf-8');
+  const viewport = receiptDocument.createElement('meta');
+  viewport.name = 'viewport';
+  viewport.content = 'width=device-width, initial-scale=1';
+  const style = receiptDocument.createElement('style');
+  style.textContent = `
+    @page { size: 80mm auto; margin: 0; }
+    * { box-sizing: border-box; }
+    html, body { width: 80mm; margin: 0; padding: 0; background: #fff; color: #000; }
+    body { font-family: "Courier New", ui-monospace, monospace; font-size: 11px; line-height: 1.35; }
+    .receipt { width: 72mm; margin: 0 auto; padding: 4mm 0 8mm; }
+    .center { text-align: center; }
+    h1 { margin: 0; font-size: 22px; letter-spacing: 1px; }
+    h2 { margin: 2mm 0 0; font-size: 14px; }
+    p { margin: 1mm 0; }
+    .rule { border-top: 1px dashed #000; margin: 3mm 0; }
+    .receipt-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3mm; align-items: start; margin: 1.2mm 0; }
+    .receipt-row span { overflow-wrap: anywhere; }
+    .receipt-row strong { text-align: right; white-space: nowrap; }
+    .meta { grid-template-columns: 25mm minmax(0, 1fr); }
+    .meta strong { white-space: normal; overflow-wrap: anywhere; }
+    .total { border-top: 1px solid #000; margin-top: 2mm; padding-top: 2mm; font-size: 13px; }
+    .notice { margin-top: 4mm; font-size: 10px; }
+    @media screen { body { margin: 12px auto; box-shadow: 0 0 0 1px #ddd; } }
+    @media print { .receipt { break-inside: avoid; } }
+  `;
+  receiptDocument.head.append(charset, viewport, style);
+
+  const receipt = receiptDocument.createElement('main');
+  receipt.className = 'receipt';
+  const header = receiptDocument.createElement('header');
+  header.className = 'center';
+  const title = receiptDocument.createElement('h1');
+  title.textContent = 'UNIVUE';
+  const brand = receiptDocument.createElement('p');
+  brand.textContent = 'NU Baliwag · Bulldogs Exchange';
+  const receiptTitle = receiptDocument.createElement('h2');
+  receiptTitle.textContent = 'ORDER RECEIPT';
+  header.append(title, brand, receiptTitle);
+  receipt.append(header);
+
+  const firstRule = receiptDocument.createElement('div');
+  firstRule.className = 'rule';
+  receipt.append(firstRule);
+  appendReceiptLine(receiptDocument, receipt, 'Reference', order.reference, 'meta');
+  const createdAt = new Date(order.createdAt || Date.now());
+  appendReceiptLine(receiptDocument, receipt, 'Date', Number.isNaN(createdAt.getTime()) ? '' : createdAt.toLocaleString('en-PH'), 'meta');
+  appendReceiptLine(receiptDocument, receipt, 'Customer', order.customerName || 'Student customer', 'meta');
+  appendReceiptLine(receiptDocument, receipt, 'Student ID', order.studentId || 'Not provided', 'meta');
+  appendReceiptLine(receiptDocument, receipt, 'Fulfillment', order.fulfillment === 'CAMPUS_DELIVERY' ? 'Campus delivery' : 'Office pickup', 'meta');
+  appendReceiptLine(receiptDocument, receipt, 'Payment', order.paymentMethod === 'GCASH' ? 'QR Ph / GCash · pending verification' : 'Cash · pending staff confirmation', 'meta');
+
+  const secondRule = receiptDocument.createElement('div');
+  secondRule.className = 'rule';
+  receipt.append(secondRule);
+  for (const line of order.items) {
+    const quantity = Number(line.quantity) || 0;
+    const unitPrice = Number(line.unitPrice) || 0;
+    appendReceiptLine(
+      receiptDocument,
+      receipt,
+      `${itemLabel(line.item)} · ${line.size} × ${quantity}`,
+      `PHP ${(unitPrice * quantity).toFixed(2)}`
+    );
+  }
+  appendReceiptLine(receiptDocument, receipt, 'TOTAL DUE', `PHP ${Number(order.total || 0).toFixed(2)}`, 'total');
+
+  const notice = receiptDocument.createElement('p');
+  notice.className = 'notice center';
+  notice.textContent = 'This order receipt confirms submission only. It is not proof of payment until authorized staff confirms the payment.';
+  const footer = receiptDocument.createElement('p');
+  footer.className = 'center';
+  footer.textContent = 'Thank you for using UNIVUE.';
+  receipt.append(notice, footer);
+  receiptDocument.body.append(receipt);
+
+  receiptWindow.focus();
+  showToast('Print dialog opened. Select Xprinter XP-80.');
+  receiptWindow.setTimeout(() => receiptWindow.print(), 250);
 }
 
 function renderPaymongoQr(order, checkout) {
@@ -986,6 +1104,7 @@ document.addEventListener('click', (event) => {
     'check-another': () => { resetStudent(); showScreen('category'); },
     retry: () => state.lastAction?.(),
     'retry-online-payment': retryOnlinePayment,
+    'print-receipt': printCurrentOrderReceipt,
     'read-current': readCurrent,
     logout
   };
