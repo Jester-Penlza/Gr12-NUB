@@ -4,6 +4,8 @@ const DATA = window.UNIVUE_DATA;
 const byId = (id) => document.getElementById(id);
 const currency = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', maximumFractionDigits: 0 });
 const dateTime = new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short' });
+const ASSISTANCE_ALERT_TIMEOUT_MS = 5 * 60 * 1000;
+const ASSISTANCE_RING_INTERVAL_MS = 2600;
 const state = {
   profile: null,
   snapshot: null,
@@ -11,7 +13,10 @@ const state = {
   refreshTimer: null,
   pendingAssistanceAlert: false,
   alertSoundEnabled: false,
-  audioContext: null
+  audioContext: null,
+  activeAssistanceId: null,
+  assistanceRingTimer: null,
+  assistanceCountdownTimer: null
 };
 
 function showToast(message) {
@@ -26,6 +31,8 @@ function updateAlertSoundButton() {
   const button = byId('staff-sound-toggle');
   button.setAttribute('aria-pressed', String(state.alertSoundEnabled));
   button.textContent = state.alertSoundEnabled ? 'Alert sound on' : 'Enable alert sound';
+  byId('assistance-alert-enable-sound').hidden = state.alertSoundEnabled;
+  byId('assistance-alert-sound-note').hidden = state.alertSoundEnabled;
 }
 
 async function enableAlertSound({ confirmWithTone = true } = {}) {
@@ -42,12 +49,14 @@ async function enableAlertSound({ confirmWithTone = true } = {}) {
     playAssistanceAlert();
     showToast('Assistance alert sound enabled.');
   }
+  if (state.alertSoundEnabled && state.activeAssistanceId) startAssistanceRing();
   return state.alertSoundEnabled;
 }
 
 async function toggleAlertSound() {
   if (state.alertSoundEnabled) {
     state.alertSoundEnabled = false;
+    stopAssistanceRing({ keepPopup: true });
     updateAlertSoundButton();
     showToast('Assistance alert sound muted.');
     return;
@@ -72,6 +81,80 @@ function playAssistanceAlert() {
     oscillator.start(start + offset);
     oscillator.stop(start + offset + 0.14);
   }
+}
+
+function assistanceExpiresAt(request) {
+  return new Date(request.requested_at).getTime() + ASSISTANCE_ALERT_TIMEOUT_MS;
+}
+
+function isActivePendingAssistance(request, now = Date.now()) {
+  return request.status === 'PENDING' && assistanceExpiresAt(request) > now;
+}
+
+function stopAssistanceRing({ keepPopup = false } = {}) {
+  clearInterval(state.assistanceRingTimer);
+  clearInterval(state.assistanceCountdownTimer);
+  state.assistanceRingTimer = null;
+  state.assistanceCountdownTimer = null;
+  if (!keepPopup) {
+    state.activeAssistanceId = null;
+    byId('assistance-alert').hidden = true;
+  }
+}
+
+function startAssistanceRing() {
+  clearInterval(state.assistanceRingTimer);
+  if (!state.activeAssistanceId || !state.alertSoundEnabled) return;
+  playAssistanceAlert();
+  state.assistanceRingTimer = setInterval(playAssistanceAlert, ASSISTANCE_RING_INTERVAL_MS);
+}
+
+function updateAssistanceCountdown(request) {
+  const remaining = Math.max(0, assistanceExpiresAt(request) - Date.now());
+  const totalSeconds = Math.ceil(remaining / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = String(totalSeconds % 60).padStart(2, '0');
+  byId('assistance-alert-countdown').textContent = `${minutes}:${seconds}`;
+  if (remaining === 0) expireAssistanceRequest(request);
+}
+
+async function expireAssistanceRequest(request) {
+  if (!request || request.id !== state.activeAssistanceId) return;
+  stopAssistanceRing();
+  try {
+    await DATA.updateAssistance(request.id, 'CANCELLED');
+    showToast('Assistance alert expired. The customer must press the help button again.');
+    await refreshSnapshot({ quiet: true });
+  } catch {
+    showToast('The five-minute assistance alert ended. Refresh to verify its status.');
+  }
+}
+
+function showAssistanceAlert(request) {
+  const changed = state.activeAssistanceId !== request.id;
+  if (changed) stopAssistanceRing();
+  state.activeAssistanceId = request.id;
+  byId('assistance-alert-title').textContent = 'A customer needs assistance';
+  byId('assistance-alert-message').textContent = request.message || 'A person is waiting in front of the UNIVUE kiosk.';
+  byId('assistance-alert-kiosk').textContent = request.kiosks?.display_name || request.kiosks?.code || 'UNIVUE kiosk';
+  byId('assistance-alert-time').textContent = `Requested ${formatWhen(request.requested_at)}`;
+  byId('assistance-alert-acknowledge').dataset.assistanceId = request.id;
+  byId('assistance-alert').hidden = false;
+  updateAlertSoundButton();
+  updateAssistanceCountdown(request);
+  clearInterval(state.assistanceCountdownTimer);
+  state.assistanceCountdownTimer = setInterval(() => updateAssistanceCountdown(request), 1000);
+  if (changed || !state.assistanceRingTimer) startAssistanceRing();
+  if (changed && 'vibrate' in navigator) navigator.vibrate([180, 100, 180, 100, 280]);
+  if (changed) byId('assistance-alert-acknowledge').focus({ preventScroll: true });
+}
+
+function syncAssistanceAlert() {
+  const pending = state.snapshot?.assistance
+    .filter((request) => isActivePendingAssistance(request))
+    .sort((left, right) => new Date(left.requested_at) - new Date(right.requested_at));
+  if (!pending?.length) return stopAssistanceRing();
+  showAssistanceAlert(pending[0]);
 }
 
 function showLogin(error = '') {
@@ -141,7 +224,7 @@ function renderAssistance() {
     copy.append(meta);
     const actions = element('div', 'staff-record-actions');
     if (request.status === 'PENDING') {
-      const acknowledge = element('button', 'primary', 'Acknowledge');
+      const acknowledge = element('button', 'primary', 'Assist customer');
       acknowledge.type = 'button';
       acknowledge.dataset.assistanceId = request.id;
       acknowledge.dataset.assistanceStatus = 'ACKNOWLEDGED';
@@ -258,7 +341,7 @@ function syncInventoryQuantity() {
 }
 
 function renderSnapshot() {
-  const pendingAssistance = state.snapshot.assistance.filter((request) => request.status === 'PENDING').length;
+  const pendingAssistance = state.snapshot.assistance.filter((request) => isActivePendingAssistance(request)).length;
   const pendingOrders = state.snapshot.orders.filter((order) => order.status === 'AWAITING_PAYMENT').length;
   const lowStock = state.snapshot.inventory.filter((entry) => entry.quantity <= 3).length;
   byId('metric-assistance').textContent = pendingAssistance;
@@ -271,6 +354,7 @@ function renderSnapshot() {
   renderAssistance();
   renderOrders();
   renderInventory();
+  syncAssistanceAlert();
 }
 
 async function refreshSnapshot({ quiet = false } = {}) {
@@ -278,6 +362,11 @@ async function refreshSnapshot({ quiet = false } = {}) {
   if (!quiet) byId('refresh-dashboard').disabled = true;
   try {
     state.snapshot = await DATA.getStaffSnapshot();
+    const expired = state.snapshot.assistance.filter((request) => request.status === 'PENDING' && !isActivePendingAssistance(request));
+    if (expired.length) {
+      await Promise.allSettled(expired.map((request) => DATA.updateAssistance(request.id, 'CANCELLED')));
+      state.snapshot = await DATA.getStaffSnapshot();
+    }
     renderSnapshot();
     byId('staff-live-status').textContent = `Database: live · ${DATA.config.kioskCode}`;
   } catch (error) {
@@ -297,10 +386,8 @@ function scheduleRefresh(table, payload) {
     const shouldAlert = state.pendingAssistanceAlert;
     state.pendingAssistanceAlert = false;
     await refreshSnapshot({ quiet: true });
-    if (shouldAlert) {
+    if (shouldAlert && state.snapshot?.assistance.some((request) => isActivePendingAssistance(request))) {
       showToast('New assistance call received.');
-      playAssistanceAlert();
-      if ('vibrate' in navigator) navigator.vibrate([120, 80, 120]);
     }
   }, 250);
 }
@@ -358,6 +445,7 @@ byId('staff-logout').addEventListener('click', async () => {
   state.profile = null;
   state.snapshot = null;
   state.pendingAssistanceAlert = false;
+  stopAssistanceRing();
   state.alertSoundEnabled = false;
   state.audioContext?.close().catch(() => {});
   state.audioContext = null;
@@ -367,6 +455,23 @@ byId('staff-logout').addEventListener('click', async () => {
 
 byId('refresh-dashboard').addEventListener('click', () => refreshSnapshot());
 byId('staff-sound-toggle').addEventListener('click', () => toggleAlertSound());
+byId('assistance-alert-enable-sound').addEventListener('click', () => enableAlertSound());
+byId('assistance-alert-acknowledge').addEventListener('click', async (event) => {
+  const requestId = event.currentTarget.dataset.assistanceId;
+  if (!requestId) return;
+  event.currentTarget.disabled = true;
+  stopAssistanceRing();
+  try {
+    await DATA.updateAssistance(requestId, 'ACKNOWLEDGED');
+    await refreshSnapshot({ quiet: true });
+    showToast('Customer notified: assistance is on the way.');
+  } catch (error) {
+    showToast(error.message || 'Could not acknowledge the assistance call.');
+    await refreshSnapshot({ quiet: true });
+  } finally {
+    event.currentTarget.disabled = false;
+  }
+});
 byId('staff-product').addEventListener('change', syncInventoryQuantity);
 byId('staff-size').addEventListener('change', syncInventoryQuantity);
 
@@ -416,6 +521,7 @@ document.addEventListener('click', async (event) => {
   const assistButton = event.target.closest('[data-assistance-id]');
   if (assistButton) {
     assistButton.disabled = true;
+    if (assistButton.dataset.assistanceStatus === 'ACKNOWLEDGED') stopAssistanceRing();
     try {
       await DATA.updateAssistance(assistButton.dataset.assistanceId, assistButton.dataset.assistanceStatus);
       await refreshSnapshot({ quiet: true });

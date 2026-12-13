@@ -23,6 +23,7 @@ SUPABASE_KEY = os.environ.get("UNIVUE_SUPABASE_PUBLISHABLE_KEY", "")
 KIOSK_CODE = os.environ.get("UNIVUE_KIOSK_CODE", "UNIVUE-01")
 ALLOWED_ORIGIN = os.environ.get("UNIVUE_ALLOWED_ORIGIN", "http://127.0.0.1:8080")
 PORT = int(os.environ.get("UNIVUE_HARDWARE_PORT", "8787"))
+ASSISTANCE_TIMEOUT_SECONDS = int(os.environ.get("UNIVUE_ASSISTANCE_TIMEOUT_SECONDS", "300"))
 
 
 class DummyOutput:
@@ -39,6 +40,9 @@ class Hardware:
         self.red: Any = DummyOutput()
         self.buzzer: Any = DummyOutput()
         self.button: Any = None
+        self.assistance_lock = threading.Lock()
+        self.assistance_request: dict[str, Any] | None = None
+        self.assistance_active_until = 0.0
         try:
             from gpiozero import Button, LED, Buzzer
 
@@ -66,11 +70,18 @@ class Hardware:
         threading.Thread(target=self.request_assistance, daemon=True).start()
 
     def request_assistance(self) -> None:
+        with self.assistance_lock:
+            if time.monotonic() < self.assistance_active_until:
+                print("Assistance button ignored: the current five-minute request is still active")
+                return
+            self.assistance_active_until = time.monotonic() + ASSISTANCE_TIMEOUT_SECONDS
         self.buzzer.on()
         time.sleep(0.12)
         self.buzzer.off()
         if not SUPABASE_KEY:
             print("Assistance not sent: UNIVUE_SUPABASE_PUBLISHABLE_KEY is missing")
+            with self.assistance_lock:
+                self.assistance_active_until = 0.0
             return
         payload = json.dumps({
             "p_kiosk_code": KIOSK_CODE,
@@ -91,9 +102,48 @@ class Hardware:
         )
         try:
             with urllib.request.urlopen(request, timeout=12) as response:
+                result = json.loads(response.read().decode("utf-8"))
+                with self.assistance_lock:
+                    self.assistance_request = result
                 print(f"Assistance request sent: HTTP {response.status}")
-        except (urllib.error.URLError, TimeoutError) as error:
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as error:
+            with self.assistance_lock:
+                self.assistance_active_until = 0.0
             print(f"Assistance request failed: {error}")
+
+    def assistance_status(self) -> dict[str, Any]:
+        with self.assistance_lock:
+            request_state = dict(self.assistance_request or {})
+            remaining = max(0, self.assistance_active_until - time.monotonic())
+        if not request_state:
+            return {"active": False, "status": "IDLE", "remainingSeconds": 0}
+        if remaining <= 0:
+            return {"active": False, "status": "EXPIRED", "remainingSeconds": 0}
+        request_id = request_state.get("id")
+        access_token = request_state.get("accessToken")
+        if not request_id or not access_token or not SUPABASE_KEY:
+            return {"active": True, "status": request_state.get("status", "PENDING"), "remainingSeconds": round(remaining)}
+        payload = json.dumps({"p_request_id": request_id, "p_access_token": access_token}).encode("utf-8")
+        status_request = urllib.request.Request(
+            f"{SUPABASE_URL}/rest/v1/rpc/assistance_status",
+            data=payload,
+            headers={
+                "apikey": SUPABASE_KEY,
+                "Authorization": f"Bearer {SUPABASE_KEY}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(status_request, timeout=5) as response:
+                current = json.loads(response.read().decode("utf-8")) or {}
+                status = current.get("status", "PENDING")
+                with self.assistance_lock:
+                    if self.assistance_request is not None:
+                        self.assistance_request["status"] = status
+                return {"active": status in ("PENDING", "ACKNOWLEDGED"), "status": status, "remainingSeconds": round(remaining)}
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
+            return {"active": True, "status": request_state.get("status", "PENDING"), "remainingSeconds": round(remaining)}
 
     def print_receipt(self, receipt: dict[str, Any]) -> bool:
         vendor = os.environ.get("UNIVUE_PRINTER_USB_VENDOR")
@@ -162,6 +212,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
         if self.path == "/health":
             self._json(200, {"ok": True, "gpio": HARDWARE.available, "kiosk": KIOSK_CODE})
+            return
+        if self.path == "/hardware/assistance-status":
+            self._json(200, HARDWARE.assistance_status())
             return
         self._json(404, {"error": "NOT_FOUND"})
 

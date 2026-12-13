@@ -88,6 +88,26 @@
     </section>
   </main>
 
+  <section id="assistance-alert" class="assistance-alert" role="alertdialog" aria-modal="true" aria-labelledby="assistance-alert-title" aria-describedby="assistance-alert-message" hidden>
+    <div class="assistance-alert-backdrop"></div>
+    <div class="assistance-alert-card">
+      <div class="assistance-alert-icon" aria-hidden="true">!</div>
+      <p class="eyebrow">Live kiosk assistance call</p>
+      <h2 id="assistance-alert-title">A customer needs assistance</h2>
+      <p id="assistance-alert-message">A person is waiting in front of the UNIVUE kiosk.</p>
+      <div class="assistance-alert-details">
+        <strong id="assistance-alert-kiosk">UNIVUE kiosk</strong>
+        <span id="assistance-alert-time">Requested just now</span>
+        <span>Alert expires in <b id="assistance-alert-countdown">5:00</b></span>
+      </div>
+      <p id="assistance-alert-sound-note" class="assistance-alert-sound-note" hidden>Click “Enable ring sound” once so this browser can play the repeating alert.</p>
+      <div class="assistance-alert-actions">
+        <button id="assistance-alert-enable-sound" class="secondary" type="button" hidden>Enable ring sound</button>
+        <button id="assistance-alert-acknowledge" class="primary large" type="button">Assist customer</button>
+      </div>
+    </div>
+  </section>
+
   <div id="staff-toast" class="cart-toast" role="status" aria-live="polite" hidden></div>
   <footer><div class="footer-brand"><img class="brand-logo small" src="/images/branding/nu-shield.png" alt=""><p><strong>UNIVUE · Uniform View</strong><small>Authorized NU Baliwag staff workspace</small></p></div><p>Realtime assistance • Order confirmation • Payment records • Inventory control.</p></footer>
 </body>

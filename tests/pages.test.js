@@ -55,7 +55,13 @@ test('GitHub Pages build contains the UNIVUE kiosk, staff portal, and live Supab
   assert.doesNotMatch(staffApp, /await[\s\S]{0,500}event\.currentTarget\.reset\(\)/);
   assert.match(staffApp, /Waiting for PayMongo verification/);
   assert.match(staff, /id="staff-sound-toggle"/);
+  assert.match(staff, /id="assistance-alert"/);
+  assert.match(staff, /id="assistance-alert-acknowledge"[^>]*>Assist customer</);
   assert.match(staffApp, /function playAssistanceAlert/);
+  assert.match(staffApp, /ASSISTANCE_ALERT_TIMEOUT_MS = 5 \* 60 \* 1000/);
+  assert.match(staffApp, /setInterval\(playAssistanceAlert, ASSISTANCE_RING_INTERVAL_MS\)/);
+  assert.match(staffApp, /DATA\.updateAssistance\(requestId, 'ACKNOWLEDGED'\)/);
+  assert.match(staffApp, /DATA\.updateAssistance\(request\.id, 'CANCELLED'\)/);
   assert.match(staffApp, /payload\?\.eventType === 'INSERT'/);
   assert.match(staffApp, /New assistance call received/);
   assert.match(staff, /id="clear-closed-orders"/);

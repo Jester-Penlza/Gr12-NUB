@@ -64,6 +64,9 @@ test('Raspberry Pi service connects the physical assistance button, buzzer, Supa
   assert.match(piService, /"Authorization": f"Bearer \{SUPABASE_KEY\}"/);
   assert.match(piService, /\/hardware\/print-receipt/);
   assert.match(config, /http:\/\/127\.0\.0\.1:8787/);
+  assert.match(piService, /ASSISTANCE_TIMEOUT_SECONDS.*"300"/);
+  assert.match(piService, /\/hardware\/assistance-status/);
+  assert.match(piService, /self\.assistance_active_until/);
 });
 
 test('successful orders offer an optional 80 mm printable receipt', () => {

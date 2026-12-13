@@ -8,6 +8,7 @@ const STATIC_DEMO_MODE = document.documentElement.dataset.runtime === 'github-pa
 const DEMO_INVENTORY_KEY = 'cutte_github_demo_inventory_v1';
 const DEMO_SESSION_KEY = 'cutte_github_demo_admin';
 const PENDING_PAYMENT_KEY = 'univue_pending_paymongo_payment';
+const ASSISTANCE_TIMEOUT_MS = 5 * 60 * 1000;
 
 const ITEMS = Object.freeze({
   MALE_POLO: { label: 'Male Polo', category: 'FORMAL', gender: 'MALE' },
@@ -70,6 +71,7 @@ const state = {
   lastOrderReference: null,
   lastOrder: null,
   assistanceRequest: null,
+  hardwareAssistanceStatus: null,
   stockVisible: true,
   cart: loadStoredCart()
 };
@@ -897,7 +899,7 @@ async function requestAssistance() {
         orderReference: state.lastOrderReference
       });
       byId('assist-title').textContent = 'Assistance requested.';
-      byId('assist-message').textContent = 'The UNIVUE staff dashboard has been notified.';
+      byId('assist-message').textContent = 'The UNIVUE staff dashboard has been notified. This request is active for five minutes.';
       speak('Assistance requested. A staff member has been notified.');
     } else {
       await postJson('/simulate/assist', {});
@@ -908,29 +910,69 @@ async function requestAssistance() {
     byId('assist-title').textContent = 'Could not notify staff.';
     byId('assist-message').textContent = friendlyError(error);
   } finally {
-    button.disabled = false;
+    button.disabled = Boolean(state.assistanceRequest);
   }
 }
 
 async function refreshAssistanceStatus() {
   if (!LIVE_DATABASE_MODE || !state.assistanceRequest) return;
   try {
+    const requestedAt = Date.parse(state.assistanceRequest.requestedAt || '');
+    if (state.assistanceRequest.status === 'PENDING' && Number.isFinite(requestedAt) && Date.now() - requestedAt >= ASSISTANCE_TIMEOUT_MS) {
+      byId('assist-title').textContent = 'Assistance request expired.';
+      byId('assist-message').textContent = 'Press Need help? again if you still require assistance.';
+      state.assistanceRequest = null;
+      document.querySelector('[data-action="request-assistance"]').disabled = false;
+      return;
+    }
     const current = await DATA.assistanceStatus(state.assistanceRequest.id, state.assistanceRequest.accessToken);
     if (!current) return;
     const changed = current.status !== state.assistanceRequest.status;
     state.assistanceRequest.status = current.status;
     if (current.status === 'ACKNOWLEDGED') {
-      byId('assist-title').textContent = 'Staff acknowledged your request.';
-      byId('assist-message').textContent = 'A staff member is on the way.';
-      if (changed) speak('A staff member acknowledged your request and is on the way.');
+      byId('assist-title').textContent = 'Assistance is on the way.';
+      byId('assist-message').textContent = 'A staff member acknowledged your request. Please remain near the kiosk.';
+      if (changed) speak('Assistance is on the way. Please remain near the kiosk.');
     } else if (current.status === 'RESOLVED') {
       byId('assist-title').textContent = 'Assistance completed.';
       byId('assist-message').textContent = 'Thank you. You may continue using UNIVUE.';
       state.assistanceRequest = null;
       clearTimeout(refreshAssistanceStatus.hideTimer);
       refreshAssistanceStatus.hideTimer = setTimeout(() => { byId('assist-banner').hidden = true; }, 6000);
+      document.querySelector('[data-action="request-assistance"]').disabled = false;
+    } else if (current.status === 'CANCELLED') {
+      byId('assist-title').textContent = 'Assistance request expired.';
+      byId('assist-message').textContent = 'Press Need help? again if you still require assistance.';
+      state.assistanceRequest = null;
+      document.querySelector('[data-action="request-assistance"]').disabled = false;
     }
   } catch { /* the next status poll can recover */ }
+}
+
+async function refreshHardwareAssistanceStatus() {
+  const baseUrl = DATA?.config?.hardwareBaseUrl;
+  if (!baseUrl || state.assistanceRequest) return;
+  try {
+    const response = await fetch(`${baseUrl}/hardware/assistance-status`, { cache: 'no-store' });
+    if (!response.ok) return;
+    const current = await response.json();
+    if (!current.active && !['ACKNOWLEDGED', 'EXPIRED'].includes(current.status)) return;
+    const changed = current.status !== state.hardwareAssistanceStatus;
+    state.hardwareAssistanceStatus = current.status;
+    const banner = byId('assist-banner');
+    banner.hidden = false;
+    if (current.status === 'ACKNOWLEDGED') {
+      byId('assist-title').textContent = 'Assistance is on the way.';
+      byId('assist-message').textContent = 'A staff member acknowledged the physical help button. Please remain near the kiosk.';
+      if (changed) speak('Assistance is on the way. Please remain near the kiosk.');
+    } else if (current.status === 'EXPIRED') {
+      byId('assist-title').textContent = 'Assistance request expired.';
+      byId('assist-message').textContent = 'Press the physical help button again if you still require assistance.';
+    } else {
+      byId('assist-title').textContent = 'Assistance requested.';
+      byId('assist-message').textContent = 'The staff dashboard has been notified. This request is active for five minutes.';
+    }
+  } catch { /* hardware service is optional when the kiosk is not running on the Pi */ }
 }
 
 function postJson(url, body) {
@@ -1043,7 +1085,7 @@ async function logout() {
 async function pollStatus() {
   if (LIVE_DATABASE_MODE) {
     byId('controller-state').textContent = `UNIVUE database: live · ${DATA.config.kioskCode}`;
-    await refreshAssistanceStatus();
+    await Promise.all([refreshAssistanceStatus(), refreshHardwareAssistanceStatus()]);
     return;
   }
   try {
